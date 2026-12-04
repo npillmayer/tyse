@@ -1,7 +1,8 @@
 # TySE implementation plan
 
-Status: proposed work, 2026-12-04. The initial source survey is complete; no
-application code or dependency build has been added or verified in TySE.
+Status: milestone 1 completed on 2026-12-04; milestones 2–4 remain planned.
+The Go module, urfave/cli v3 entry point and single-document rendering pipeline
+are implemented. No sibling-module changes were required for this milestone.
 
 The initial CLI consumes `hugo-adapter`'s assembled publication and produces one
 PDF in one pagination job. Articles start on a new page by default, with
@@ -9,7 +10,7 @@ continuous flow as an explicit configuration option. A single-file proof is an
 intermediate milestone toward the full assembly handoff. Printed page numbers
 and a numbered TOC are later work, not initial acceptance requirements.
 
-## 1. Establish the module and a single-file integration
+## 1. Establish the module and a single-file integration — complete
 
 - Add the Go module and CLI entry point, proposed as `cmd/tyse`, using
   `github.com/urfave/cli/v3` and its context-aware command actions.
@@ -28,6 +29,19 @@ Acceptance: a local HTML file and page-template collection produce an actual
 multi-page PDF with the selected fonts, page sizes, box decoration and retained
 glyph positions. Preparation closes before painting. Failure on a later page
 preserves an existing output file.
+
+Implemented in [cmd/tyse](../cmd/tyse/main.go), [internal/cli](../internal/cli/cli.go)
+and [internal/typeset](../internal/typeset/render.go). The command accepts explicit
+`--html`, `--template`, `--font` and `--output` paths plus optional `--css` and
+`--template-css`. It uses direct PDF decoration/glyph bindings, checks complete
+pagination, closes preparation before painting and publishes through a neighboring
+temporary file. The single-font fixture explicitly selects `hyphens:none`.
+
+Verification passed: `go test ./...`, `go test -race ./...`, `go build ./...`
+and `go vet ./...`. Tests inspect serialized PDF geometry, font bytes and glyph
+positions, exercise automatic flow, and preserve output on a second-page paint
+failure. The two-page [example](../examples/content.html) passes `qpdf --check`;
+both pages were rendered with Poppler and visually inspected.
 
 ## 2. Integrate the assembled publication and article-start policy
 
@@ -124,4 +138,5 @@ Physical page indexes used in diagnostics remain available in the initial CLI.
 | Any exposed library defect or unsupported required behavior | Record input, observed result, required result and owning module; another contributor changes that module. | Keep the affected capability pending rather than adding a private algorithm. |
 
 These are repository handoff notes. They do not create external issues or assign
-work to another person automatically.
+work to another person automatically. See [HANDOFFS.md](HANDOFFS.md) for the
+concrete follow-up contracts and current milestone evidence.

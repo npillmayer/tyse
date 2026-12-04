@@ -24,6 +24,9 @@ profile.cov
 go.work
 go.work.sum
 .gocache
+/bin/
+/output/
+/tmp/
 
 # env file
 .env

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { margin:0; color:#263c3c; font-size:17px; hyphens:none; }
+    .story { padding:18px; border:1px solid #b8c9c1; background-color:#fcfcf8; }
+    .kicker { margin:0 0 10px; font-size:12px; color:#527c72; }
+    h1 { margin:0 0 16px; font-size:36px; font-weight:400; color:#194c49; }
+    p { margin:0 0 16px; }
+    .card { display:inline-block; width:380px; padding:12px; border:1px solid #799b90; background-color:#eaf2ec; }
+    .card p { margin:0; font-size:16px; }
+    .next { break-before:page; }
+  </style>
+</head>
+<body>
+  <section class="story">
+    <p class="kicker">TySE / FIRST MILESTONE</p>
+    <h1>A place for words</h1>
+    <p>This document travels from HTML through OpenType shaping, paragraph
+      preparation and page layout to PDF. Each stage keeps the decisions of
+      the stage before it.</p>
+    <p>The page template supplies the receiving frame. The content supplies
+      its own type sizes, colors and paragraph structure. Words such as
+      office and affinity exercise the chosen font's ligatures.</p>
+    <div><span class="card"><p>This inline panel has its own paragraph.
+      Its background and border are painted with the retained text.</p></span></div>
+    <p>The enclosing border continues across the authored page break.</p>
+    <div class="next">
+      <p class="kicker">TySE / THE NEXT PAGE</p>
+      <h1>One document, two pages</h1>
+      <p>The same selected font and page template carry the document forward.
+        A change of <span style="color:#9c563c">foreground color</span> remains
+        attached to the text through layout and rendering.</p>
+      <p>The application publishes this file only after every page has been
+        painted and the PDF has been serialized successfully.</p>
+    </div>
+  </section>
+</body>
+</html>

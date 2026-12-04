@@ -1,9 +1,14 @@
 # TySE design
 
-Status: initial design, based on sibling source inspection on 2026-12-04.
-There is no TySE implementation yet. Requirements below record the project
-brief; proposed policies are identified separately. API observations describe
-the inspected checkouts, not a build or conformance certification.
+Status: milestone 1 implemented and verified on 2026-12-04. The current CLI
+renders one HTML document through OpenType, pagelayout and docrender. It uses
+`--html`, `--template`, `--font` and `--output`; optional CSS files are supported.
+See the [README](../README.md) for executable usage and supported limits.
+
+The requirements below describe the publication application being built.
+The Hugo assembly handoff and configurable article starts remain future
+milestones, documented in [handoff notes](HANDOFFS.md). Proposed flag names
+for those milestones are not available in the current command.
 
 ## Purpose and settled requirements
 
@@ -156,7 +161,9 @@ any previous destination untouched. Clean up unsuccessful temporary files.
 
 ## Proposed first CLI surface
 
-This is a usage sketch, not an available command:
+This is the proposed publication CLI surface. It extends the implemented
+single-document milestone; `--publication`, `--fonts` and `--article-start`
+are not available yet:
 
 ```sh
 tyse --publication /path/to/assembly --template pages.html \
