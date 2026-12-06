@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 
 	"github.com/npillmayer/tyse/internal/typeset"
 	u "github.com/urfave/cli/v3"
@@ -22,26 +20,51 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	processing := false
 	cmd := &u.Command{
 		Name: "tyse", Version: "0.1.0",
-		Usage: "Typeset one HTML document into a PDF",
-		Description: "Single-document milestone: explicit local files and one static TrueType font. " +
-			"Content must use hyphens:none. Hugo publication manifests are not yet supported.",
+		Usage: "Typeset a prepared project or an HTML document into a PDF",
+		Description: "Render a prepared project with tyse-project.json, or explicit local files. " +
+			"Static TrueType fonts and hyphens:none content are currently required.",
 		Writer: &help, ErrWriter: &help,
 		ExitErrHandler: func(context.Context, *u.Command, error) {},
 		Flags: []u.Flag{
-			&u.StringFlag{Name: "html", Required: true, Usage: "HTML content file"},
+			&u.StringFlag{Name: "publication", Usage: "Prepared project directory containing tyse-project.json"},
+			&u.StringFlag{Name: "html", Usage: "HTML content file (manual mode)"},
 			&u.StringFlag{Name: "template", Required: true, Usage: "HTML page-template collection"},
-			&u.StringFlag{Name: "font", Required: true, Usage: "Explicit local static TrueType font"},
 			&u.StringFlag{Name: "output", Aliases: []string{"o"}, Required: true, Usage: "Output PDF path (parent directory must exist)"},
 			&u.StringFlag{Name: "css", Usage: "Additional content CSS file"},
 			&u.StringFlag{Name: "template-css", Usage: "Additional template CSS file"},
 		},
+		MutuallyExclusiveFlags: []u.MutuallyExclusiveFlags{{
+			Flags: [][]u.Flag{
+				{&u.StringFlag{Name: "font", Usage: "Explicit local static TrueType font (alternative to --fonts)"}},
+				{&u.StringFlag{Name: "fonts", Usage: "YAML font mapping in tytui's format (alternative to --font)"}},
+			},
+		}},
 		Action: func(ctx context.Context, cmd *u.Command) error {
 			if cmd.Args().Len() != 0 {
-				return fmt.Errorf("unexpected positional arguments; use --html for one content document")
+				return fmt.Errorf("unexpected positional arguments; use --publication or --html")
 			}
-			for _, name := range []string{"html", "template", "font", "output"} {
+			for _, name := range []string{"template", "output"} {
 				if cmd.String(name) == "" {
 					return fmt.Errorf("--%s must not be empty", name)
+				}
+			}
+			for _, name := range []string{"publication", "html", "font", "fonts"} {
+				if cmd.IsSet(name) && cmd.String(name) == "" {
+					return fmt.Errorf("--%s must not be empty", name)
+				}
+			}
+			if cmd.IsSet("publication") {
+				for _, name := range []string{"html", "font", "fonts", "css"} {
+					if cmd.IsSet(name) {
+						return fmt.Errorf("--publication cannot be combined with --%s", name)
+					}
+				}
+			} else {
+				if !cmd.IsSet("html") {
+					return fmt.Errorf("select --publication or --html")
+				}
+				if cmd.IsSet("font") == cmd.IsSet("fonts") {
+					return fmt.Errorf("manual --html mode requires exactly one of --font or --fonts")
 				}
 			}
 			output := cmd.String("output")
@@ -49,19 +72,15 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 				return fmt.Errorf("--output requires a file path; PDF output to stdout is not supported")
 			}
 			opts := typeset.Options{
-				HTMLFile: cmd.String("html"), TemplateFile: cmd.String("template"),
-				FontFile: cmd.String("font"), CSSFile: cmd.String("css"),
+				PublicationDir: cmd.String("publication"),
+				HTMLFile:       cmd.String("html"), TemplateFile: cmd.String("template"),
+				FontFile: cmd.String("font"), FontsFile: cmd.String("fonts"),
+				CSSFile:         cmd.String("css"),
 				TemplateCSSFile: cmd.String("template-css"),
 			}
-			if err := checkDestination(output, opts); err != nil {
-				return err
-			}
 			processing = true
-			data, summary, err := typeset.Render(ctx, opts)
+			summary, err := typeset.RenderFile(ctx, opts, output)
 			if err != nil {
-				return err
-			}
-			if err := typeset.WriteFile(ctx, output, data); err != nil {
 				return err
 			}
 			_, err = fmt.Fprintf(stderr, "Wrote %s: %d pages, %d glyphs\n", output, summary.Pages, summary.Glyphs)
@@ -84,31 +103,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if errors.Is(err, context.Canceled) {
 		return 130
 	}
-	if !processing {
+	if !processing || errors.Is(err, typeset.ErrOutputAliasesInput) {
 		return 2
 	}
 	return 1
-}
-
-// Reject accidental replacement of an input, including hard-link aliases.
-func checkDestination(destination string, opts typeset.Options) error {
-	out, err := filepath.Abs(destination)
-	if err != nil {
-		return err
-	}
-	outInfo, _ := os.Stat(out)
-	for _, input := range []string{opts.HTMLFile, opts.TemplateFile, opts.FontFile, opts.CSSFile, opts.TemplateCSSFile} {
-		if input == "" {
-			continue
-		}
-		path, err := filepath.Abs(input)
-		if err != nil {
-			return err
-		}
-		info, _ := os.Stat(path)
-		if path == out || (outInfo != nil && info != nil && os.SameFile(outInfo, info)) {
-			return fmt.Errorf("output %q aliases input %q", destination, input)
-		}
-	}
-	return nil
 }

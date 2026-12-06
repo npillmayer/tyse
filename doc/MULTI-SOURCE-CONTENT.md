@@ -1,15 +1,22 @@
 # Publication input and article boundaries
 
-Status: agreed direction, 2026-12-04. Implementation and the renderer-facing
-artifact/policy handoff remain pending.
+Status: prepared-project workflow adopted on 2026-12-06. Font collection is
+implemented upstream and TySE implements the [version-1 project input](PREPARED-PROJECT.md).
+Publication CSS is authoritative for article starts. Hugo orchestration/descriptor
+generation, profile qualification and default/user stylesheet integration remain
+pending.
 
 ## Decisions
 
-- Consume `hugo-adapter`'s normalized assembled publication, including its ordered
-  member manifest and captured styles/resources.
+- Consume a prepared project containing `hugo-adapter`'s normalized assembled
+  publication, ordered member manifest, captured styles/resources, resolved
+  font mapping and collected project fonts.
+- Run `fontfind collect` during Hugo preparation, using explicit requirements
+  and capabilities. TySE renders the resulting files without font-name discovery.
 - Load one logical document, run one pagination job and produce one PDF.
-- Start each article on a new page by default. Allow an explicit publication-wide
-  continuous-flow setting, preserving authored page breaks in either mode.
+- Make publication CSS authoritative for article starts. Default print CSS should
+  start each article on a new page; user CSS can select continuous flow and
+  per-article breaks through the normal cascade.
 - Defer printed page numbers and a numbered TOC beyond the initial CLI.
 
 Publication assembly stays in `hugo-adapter`; TySE does not require independent
@@ -58,46 +65,87 @@ already applies `break-before: page` between member sections. The
 produces member titles and links, without printed page numbers.
 
 The chosen path loads this normalized assembly as one source document, using
-pagelayout's existing single-document API. The adapter explicitly defers
-typesetter and PDF qualification. Captured CSS must be passed to the content
-loader; linked stylesheets are not fetched by that loader. Resource, font and
-supported-profile compatibility still need validation. The adapter's internal Go
-packages are not an importable application API; agree an artifact/CLI or public
-package boundary that identifies the validated normalized result and its resources.
+pagelayout's existing single-document API. Captured CSS must be passed to the
+content loader. It rejects linked stylesheet elements even when their CSS text
+is supplied; the producer/loader handoff must address that before raw adapter
+assembly can render. The existing
+assembly captures reachable HTML/CSS resources, but does not yet retain an
+arbitrary font mapping and all its referenced fonts. Resource, font and supported
+typesetter/PDF profile compatibility still need validation. The adapter's internal
+Go packages are not an importable application API. TySE now consumes the public
+[version-1 descriptor](PREPARED-PROJECT.md); preparation must emit it for the
+normalized result, styles/resources, font package and complete inventory.
+
+### Prepared font package
+
+The preparation runner stages the assembly and invokes `fontfind collect` with
+fontfind's requirements schema. The collector produces the existing path-based
+`fonts.yaml` format and concrete files in `fonts/`. Requirements and collection
+reports remain preparation inputs/evidence; they are not render mappings.
+
+Capture the resolved mapping and every referenced font, including fallbacks and
+unused rules without CSS URL references. Evaluate collection status, match
+acceptance and consumer compatibility before publishing one complete immutable
+project generation. Retain the report, input identities and content hashes with
+the project. The collector's mapping publication is only one part of that
+whole-project operation; do not modify an already retained assembly in place.
+
+TySE implements project inventory validation and loads the same checked font bytes into
+its existing rendering pipeline. The project must relocate and render without
+the original font installations or collection caches. Page templates remain an
+explicit TySE input initially. See the [font collection design](DESIGN.md#prepared-projects-and-font-collection)
+and [Hugo preparation handoff](HANDOFFS.md#hugo-prepared-project-handoff) for the
+remaining contract and acceptance work.
 
 ## Article-start policy
 
-TySE exposes one publication-wide setting. The proposed CLI spelling is
-`--article-start page|continuous`; the behaviors and default are settled even if
-the final option name changes.
+Publication CSS is the sole authority for article starts. TySE applies the
+computed `break-before` values through the existing content and pagination
+services. No separate CLI option, render-job setting or manifest field is planned.
 
-| Value | Behavior |
-| --- | --- |
-| `page` (default) | Each article starts on a new page, including the first article after any prefatory content. If it already starts at a page boundary, no extra blank page is inserted. |
-| `continuous` | No automatic break is added at an article boundary. The next article can use the current page's remaining space; normal fitting and explicit authored breaks still apply. |
+For the adapter's current member-wrapper structure, the default print stylesheet
+should use:
 
-Both modes retain the same member order, normalized identities, typography and
-one global pagination sequence. The policy changes only automatic article starts.
-It does not request recto-only starts or parity-driven blank pages. The existing
-paginator's left/right/recto/verso values currently force a boundary without
-parity or automatic blank-page insertion.
+```css
+main > section { break-before: page; }
+```
 
-Resolve the effective setting before content loading and preparation. Distinguish
-assembly-generated boundary breaks from explicit authored breaks; continuous mode
-must not indiscriminately clear `break-before` on article content. Preserve the
-captured assembly bytes and their validation identity, recording the effective
-policy as part of the render job instead of editing retained artifacts in place.
+This targets every article, including the first after prefatory content. The
+current adapter instead uses `main > section + section`, which excludes the first
+article. Replace that rule in the default stylesheet rather than keeping both:
+the sibling selector is more specific and would defeat a later override using
+only `main > section`.
 
-The current adapter CSS hardcodes breaks between member sections, and its request
-schema has no article-start option. It also does not by itself establish the first
-article's boundary after prefatory content. Agree a supported policy hook with the
-adapter owner and any affected style/layout owner. Those sibling changes are
-implemented separately; TySE wires the resulting contract into its job options.
+A user publication stylesheet loaded after the default can choose continuous flow:
 
-Acceptance includes default new-page starts, two short articles sharing a page
-in continuous mode, explicit authored breaks in both modes, prefatory content,
-no extra leading blank page, unchanged member order and complete-output failure
-handling. Both modes are part of the initial CLI target.
+```css
+main > section { break-before: auto; }
+```
+
+This permits the next article to share the current page when it fits; it does not
+prevent natural pagination. Users may also target individual articles or internal
+elements. Specificity, inline precedence and `!important` apply normally. TySE does
+not promise to preserve a declaration that the cascade overrides, nor classify
+breaks as generated versus authored to give them extra precedence.
+
+Preparation captures the default and user stylesheets in the descriptor's ordered
+`styles` array and includes their hashes in the inventory. The loader applies
+these after embedded head styles, retaining the normal cascade. Changing article
+starts means preparing a new project with the chosen CSS; project mode does not
+accept an external `--css` override or modify retained artifacts. Manual mode
+continues to accept `--css` for its explicit HTML input.
+
+Member order, normalized identities and one global pagination sequence are
+unchanged. The existing paginator avoids extra blank pages for initial/coincident
+breaks. Its left/right/recto/verso values currently force a boundary without parity
+or automatic blank-page insertion; recto-only starts are not part of this default.
+
+Acceptance covers default CSS placing every article on a new page, the first
+article after prefatory content, no extra page at an existing boundary, short
+articles sharing a page with the CSS override, targeted per-article declarations,
+unchanged member order and complete-output failure handling. Remaining work belongs
+to producer stylesheet integration and qualification; the
+[handoff](HANDOFFS.md#publication-css-for-article-starts) requires no new TySE policy API.
 
 ## Later: page numbers and numbered contents
 

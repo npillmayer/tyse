@@ -1,0 +1,11 @@
+# Font paths are relative to this YAML file. These fixtures live in the
+# sibling opentype checkout; see its testdata/fonts/OFL.txt and
+# testdata/fonts/NotoSansHebrew-LICENSE.txt.
+default: ../../opentype/testdata/fonts/GentiumPlus-R.ttf
+fallbacks:
+  - ../../opentype/testdata/fonts/NotoSansHebrew-Regular.ttf
+rules:
+  - family: serif
+    weight: 400
+    slant: normal
+    path: ../../opentype/testdata/fonts/GentiumPlus-R.ttf

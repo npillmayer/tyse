@@ -12,24 +12,26 @@ import (
 	pgpdf "github.com/npillmayer/docrender/adapter/pagelayout"
 	"github.com/npillmayer/docrender/pdf"
 	"github.com/npillmayer/khipu/contracts"
-	"github.com/npillmayer/khipu/dimen"
 	"github.com/npillmayer/pagelayout"
 	"github.com/npillmayer/pagelayout/content"
 	paintty "github.com/npillmayer/pagelayout/paint/typography"
 	prep "github.com/npillmayer/pagelayout/preparation/typography"
 	"github.com/npillmayer/pagelayout/template"
-	"github.com/npillmayer/typography/glyphing"
 	glyphot "github.com/npillmayer/typography/glyphing/adapter/opentype"
 	"github.com/npillmayer/typography/render"
 	renderot "github.com/npillmayer/typography/render/adapter/opentype"
 )
 
 // Options names exact local files, relative to the invocation directory.
-// HTMLFile, TemplateFile and FontFile are required. Each optional CSS file is
-// added after the respective input's embedded styles. Linked resources are not
-// fetched. The first milestone uses one explicit font and hyphens:none content.
+// TemplateFile is required. Select PublicationDir, or HTMLFile with exactly
+// one of FontFile or FontsFile (tytui's YAML mapping). PublicationDir excludes
+// manual HTML/font/content-CSS inputs. Paths in a mapping are relative to it.
+// Each optional CSS file follows its input's embedded styles. Linked
+// resources are not fetched. Content currently requires hyphens:none.
 type Options struct {
+	PublicationDir                   string
 	HTMLFile, TemplateFile, FontFile string
+	FontsFile                        string
 	CSSFile, TemplateCSSFile         string
 }
 
@@ -42,7 +44,13 @@ type Summary struct {
 // It closes preparation before painting, while retaining the selected fonts.
 // Cancellation is observed at the underlying services' boundaries and between
 // stages; synchronous layout calls are not made preemptible by this wrapper.
-func Render(ctx context.Context, opts Options) (data []byte, summary Summary, err error) {
+func Render(ctx context.Context, opts Options) ([]byte, Summary, error) {
+	return renderDocument(ctx, opts, "")
+}
+
+// destination, when nonempty, is checked against the exact mapping and font
+// paths read by this render. The mapping is parsed once for validation/loading.
+func renderDocument(ctx context.Context, opts Options, destination string) (data []byte, summary Summary, err error) {
 	defer func() {
 		if err != nil {
 			data = nil
@@ -55,58 +63,45 @@ func Render(ctx context.Context, opts Options) (data []byte, summary Summary, er
 	if err := ctx.Err(); err != nil {
 		return nil, summary, err
 	}
-	if opts.HTMLFile == "" || opts.TemplateFile == "" || opts.FontFile == "" {
-		return nil, summary, fmt.Errorf("typeset: HTML, template and font files are required")
-	}
-	html, err := readInput("content", opts.HTMLFile)
+	in, err := loadInputs(ctx, opts, destination)
 	if err != nil {
 		return nil, summary, err
 	}
-	pages, err := readInput("template", opts.TemplateFile)
-	if err != nil {
+	return renderLoaded(ctx, in)
+}
+
+// All project inputs, including the font programs, have been captured before
+// this stage. Layout and painting never reopen the project files.
+func renderLoaded(ctx context.Context, in *documentInputs) (data []byte, summary Summary, err error) {
+	defer func() {
+		if err != nil {
+			data = nil
+			summary = Summary{}
+		}
+	}()
+	if err := ctx.Err(); err != nil {
 		return nil, summary, err
 	}
-	contentOptions := content.LoadOptions{SourceName: opts.HTMLFile}
-	if opts.CSSFile != "" {
-		css, err := readInput("content CSS", opts.CSSFile)
-		if err != nil {
-			return nil, summary, err
-		}
-		contentOptions.Stylesheets = []content.Stylesheet{{SourceName: opts.CSSFile, CSS: string(css)}}
-	}
-	templateOptions := template.LoadOptions{SourceName: opts.TemplateFile}
-	if opts.TemplateCSSFile != "" {
-		css, err := readInput("template CSS", opts.TemplateCSSFile)
-		if err != nil {
-			return nil, summary, err
-		}
-		templateOptions.Stylesheets = []template.Stylesheet{{SourceName: opts.TemplateCSSFile, CSS: string(css)}}
-	}
-	source, err := content.Load(bytes.NewReader(html), contentOptions)
+	source, err := content.Load(bytes.NewReader(in.html), in.contentOptions)
 	if err != nil {
-		return nil, summary, fmt.Errorf("content %q: %w", opts.HTMLFile, err)
+		return nil, summary, fmt.Errorf("content %q: %w", in.contentOptions.SourceName, err)
 	}
-	catalog, err := template.Load(bytes.NewReader(pages), templateOptions)
+	catalog, err := template.Load(bytes.NewReader(in.pages), in.templateOptions)
 	if err != nil {
-		return nil, summary, fmt.Errorf("template %q: %w", opts.TemplateFile, err)
+		return nil, summary, fmt.Errorf("template %q: %w", in.templateOptions.SourceName, err)
 	}
 	plan, err := pagelayout.Plan(source)
 	if err != nil {
-		return nil, summary, fmt.Errorf("plan %q: %w", opts.HTMLFile, err)
+		return nil, summary, fmt.Errorf("plan %q: %w", in.contentOptions.SourceName, err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, summary, err
 	}
-	services := glyphot.Services{}
-	face, err := services.Load(ctx, opts.FontFile, nil)
+	mapper, err := in.mapping.loadResources(ctx, in.resources)
 	if err != nil {
-		return nil, summary, fmt.Errorf("font %q: %w", opts.FontFile, err)
-	}
-	mapper, err := glyphing.NewStyleMapper(glyphing.SelectedFonts{
-		Default: face.Resource.ID(), Size: 12 * dimen.BP,
-		Faces: []glyphing.FaceEntry{face},
-	}, services)
-	if err != nil {
+		if in.fontsName != "" {
+			return nil, summary, fmt.Errorf("font mapping %q: %w", in.fontsName, err)
+		}
 		return nil, summary, fmt.Errorf("font selection: %w", err)
 	}
 	backend, err := prep.New(prep.Config{
@@ -118,7 +113,7 @@ func Render(ctx context.Context, opts Options) (data []byte, summary Summary, er
 	}
 	prepared, session, err := content.Prepare(source, backend)
 	if err != nil {
-		return nil, summary, fmt.Errorf("prepare %q: %w", opts.HTMLFile, err)
+		return nil, summary, fmt.Errorf("prepare %q: %w", in.contentOptions.SourceName, err)
 	}
 	closed := false
 	defer func() {
@@ -140,7 +135,7 @@ func Render(ctx context.Context, opts Options) (data []byte, summary Summary, er
 	}
 	selected, err := run.Paginate(ctx, run.InitialState())
 	if err != nil {
-		return nil, summary, fmt.Errorf("paginate %q: %w", opts.HTMLFile, err)
+		return nil, summary, fmt.Errorf("paginate %q: %w", in.contentOptions.SourceName, err)
 	}
 	if !selected.Complete() {
 		return nil, summary, fmt.Errorf("pagination incomplete at span %d: outcome %v",

@@ -2,10 +2,55 @@ package typeset
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
+
+// ErrOutputAliasesInput reports a destination that would replace a selected input.
+var ErrOutputAliasesInput = errors.New("output aliases input")
+
+// RenderFile renders and publishes a PDF, rejecting destination aliases of the
+// HTML, template, CSS, mapping and all mapped font files. Project mode also
+// protects its descriptor and every inventoried file. Failure returns a zero
+// summary and leaves any existing destination unchanged.
+func RenderFile(ctx context.Context, opts Options, destination string) (Summary, error) {
+	if destination == "" {
+		return Summary{}, fmt.Errorf("output destination required")
+	}
+	data, summary, err := renderDocument(ctx, opts, destination)
+	if err != nil {
+		return Summary{}, err
+	}
+	if err := WriteFile(ctx, destination, data); err != nil {
+		return Summary{}, err
+	}
+	return summary, nil
+}
+
+// Reject accidental replacement of an input, including hard-link aliases.
+func checkDestination(destination string, inputs []string) error {
+	out, err := filepath.Abs(destination)
+	if err != nil {
+		return err
+	}
+	outInfo, _ := os.Stat(out)
+	for _, input := range inputs {
+		if input == "" {
+			continue
+		}
+		path, err := filepath.Abs(input)
+		if err != nil {
+			return err
+		}
+		info, _ := os.Stat(path)
+		if path == out || (outInfo != nil && info != nil && os.SameFile(outInfo, info)) {
+			return fmt.Errorf("%w: output %q aliases input %q", ErrOutputAliasesInput, destination, input)
+		}
+	}
+	return nil
+}
 
 // WriteFile publishes complete PDF bytes via a temporary file beside the
 // destination. It preserves any existing destination on write/close/cancellation
