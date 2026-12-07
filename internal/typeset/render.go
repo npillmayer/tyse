@@ -1,5 +1,3 @@
-// Package typeset wires the concrete HTML, OpenType, pagination and PDF services.
-// Reusable layout and rendering algorithms remain in the sibling modules.
 package typeset
 
 import (
@@ -22,34 +20,55 @@ import (
 	renderot "github.com/npillmayer/typography/render/adapter/opentype"
 )
 
-// Options names exact local files, relative to the invocation directory.
-// TemplateFile is required. Select PublicationDir, or HTMLFile with exactly
-// one of FontFile or FontsFile (tytui's YAML mapping). PublicationDir excludes
-// manual HTML/font/content-CSS inputs. Paths in a mapping are relative to it.
-// Each optional CSS file follows its input's embedded styles. Linked
-// resources are not fetched. Content currently requires hyphens:none.
+// Options selects input files for one render. Relative option paths resolve
+// against the working directory; paths inside a mapping resolve against that
+// mapping's directory. The zero value is invalid: choose project or manual input
+// and supply TemplateFile. An empty optional path means the input is omitted.
 type Options struct {
-	PublicationDir                   string
-	HTMLFile, TemplateFile, FontFile string
-	FontsFile                        string
-	CSSFile, TemplateCSSFile         string
+	// PublicationDir contains tyse-project.json and its inventoried files.
+	// It excludes HTMLFile, FontFile, FontsFile and CSSFile.
+	PublicationDir string
+	// HTMLFile is the content document in manual mode.
+	HTMLFile string
+	// TemplateFile is the required HTML page-template collection in either mode.
+	TemplateFile string
+	// FontFile selects one static TrueType face for all manual-mode text.
+	// Manual mode requires exactly one of FontFile and FontsFile.
+	FontFile string
+	// FontsFile is a manual-mode YAML mapping of default, rule and fallback faces.
+	FontsFile string
+	// CSSFile supplies manual-mode content CSS after embedded head styles.
+	CSSFile string
+	// TemplateCSSFile supplies template CSS after embedded template styles.
+	// It does not restyle the content document.
+	TemplateCSSFile string
 }
 
-// Summary describes a complete serialized document. Failed renders return zero.
+// Summary counts the output of a successful render. Failed renders return its
+// zero value, even if some pages were painted before the failure.
 type Summary struct {
-	Pages, Glyphs int
+	// Pages is the number of serialized PDF pages.
+	Pages int
+	// Glyphs counts painted glyph occurrences, not characters or unique glyph IDs.
+	Glyphs int
 }
 
-// Render returns complete PDF bytes, or no bytes and a zero summary on failure.
-// It closes preparation before painting, while retaining the selected fonts.
+// Render returns a complete PDF and its Summary. It requires a nonnil context
+// and valid Options. On any failure it returns nil bytes, a zero Summary and an
+// error with stage/source context where available. It writes no files and performs no output
+// alias check; use [RenderFile] to publish directly to a protected destination.
+//
+// Input handles and preparation sessions are closed by the render. Selected
+// font bytes remain live through painting; the returned bytes belong to the caller.
 // Cancellation is observed at the underlying services' boundaries and between
 // stages; synchronous layout calls are not made preemptible by this wrapper.
 func Render(ctx context.Context, opts Options) ([]byte, Summary, error) {
 	return renderDocument(ctx, opts, "")
 }
 
-// destination, when nonempty, is checked against the exact mapping and font
-// paths read by this render. The mapping is parsed once for validation/loading.
+// renderDocument validates options and captures inputs before running layout.
+// A nonempty destination enables input-alias checks, including the full project
+// inventory. The mapping is parsed once for both protection and font loading.
 func renderDocument(ctx context.Context, opts Options, destination string) (data []byte, summary Summary, err error) {
 	defer func() {
 		if err != nil {
@@ -70,8 +89,8 @@ func renderDocument(ctx context.Context, opts Options, destination string) (data
 	return renderLoaded(ctx, in)
 }
 
-// All project inputs, including the font programs, have been captured before
-// this stage. Layout and painting never reopen the project files.
+// renderLoaded consumes captured HTML/templates and either verified project font
+// resources or explicit manual font paths. Project paths are never reopened here.
 func renderLoaded(ctx context.Context, in *documentInputs) (data []byte, summary Summary, err error) {
 	defer func() {
 		if err != nil {
@@ -141,6 +160,7 @@ func renderLoaded(ctx context.Context, in *documentInputs) (data []byte, summary
 		return nil, summary, fmt.Errorf("pagination incomplete at span %d: outcome %v",
 			selected.State().Info().Span, selected.LastSearch().Outcome())
 	}
+	// Frozen selected pages retain the font resources needed after preparation closes.
 	err = session.Close()
 	closed = true
 	if err != nil {
@@ -154,6 +174,8 @@ func renderLoaded(ctx context.Context, in *documentInputs) (data []byte, summary
 				return err
 			}
 			info := selectedPage.Info()
+			// Page geometry uses CSS pixels; PDF pages use 72-per-inch big points.
+			// The paint adapter handles its own coordinates, so convert only the sheet.
 			page, err := document.AddPage(.75*float64(info.Width), .75*float64(info.Height))
 			if err != nil {
 				return fmt.Errorf("PDF page %d: %w", selectedPage.Number(), err)
@@ -192,6 +214,8 @@ func renderLoaded(ctx context.Context, in *documentInputs) (data []byte, summary
 	return output.Bytes(), summary, nil
 }
 
+// readInput reads an explicit manual/template file and preserves its stage label
+// and underlying filesystem error for callers using errors.Is.
 func readInput(stage, path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -8,13 +8,19 @@ import (
 	"path/filepath"
 )
 
-// ErrOutputAliasesInput reports a destination that would replace a selected input.
+// ErrOutputAliasesInput identifies an output destination that aliases a selected
+// input. [RenderFile] wraps it with path context; test it with errors.Is.
 var ErrOutputAliasesInput = errors.New("output aliases input")
 
 // RenderFile renders and publishes a PDF, rejecting destination aliases of the
 // HTML, template, CSS, mapping and all mapped font files. Project mode also
 // protects its descriptor and every inventoried file. Failure returns a zero
 // summary and leaves any existing destination unchanged.
+//
+// ctx must be nonnil. destination must be a nonempty file path with an existing
+// parent directory. Relative destinations use the working directory. Successful
+// publication replaces an existing destination using [WriteFile]. Input identities
+// are checked during loading; callers must keep source paths stable during the job.
 func RenderFile(ctx context.Context, opts Options, destination string) (Summary, error) {
 	if destination == "" {
 		return Summary{}, fmt.Errorf("output destination required")
@@ -29,7 +35,8 @@ func RenderFile(ctx context.Context, opts Options, destination string) (Summary,
 	return summary, nil
 }
 
-// Reject accidental replacement of an input, including hard-link aliases.
+// checkDestination compares lexical paths and existing file identities, including
+// hard-link and symlink aliases. Missing input errors belong to the input loaders.
 func checkDestination(destination string, inputs []string) error {
 	out, err := filepath.Abs(destination)
 	if err != nil {
@@ -52,10 +59,17 @@ func checkDestination(destination string, inputs []string) error {
 	return nil
 }
 
-// WriteFile publishes complete PDF bytes via a temporary file beside the
-// destination. It preserves any existing destination on write/close/cancellation
-// failure. The parent directory must exist. Rename is the publication boundary;
-// this promises atomic visibility, not crash durability.
+// WriteFile publishes data via a private (0600) temporary file beside destination.
+// ctx must be nonnil, destination nonempty, and data nonempty. The caller must
+// supply complete PDF bytes, keep them unchanged during the call, and ensure the
+// parent directory exists. This helper neither validates PDF syntax nor checks
+// input aliases; prefer [RenderFile] for a rendering job.
+//
+// Write, close, cancellation and rename failures leave an existing destination
+// unchanged and trigger temporary-file cleanup. Cancellation is checked before
+// writing and before rename. Rename commits the file; there is no cancellation
+// rollback after that point. Publication provides atomic visibility, not crash
+// durability, and does not preserve the previous destination's permissions.
 func WriteFile(ctx context.Context, destination string, data []byte) error {
 	if ctx == nil || destination == "" || len(data) == 0 {
 		return fmt.Errorf("output: context, destination and complete PDF bytes required")

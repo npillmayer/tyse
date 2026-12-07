@@ -1,4 +1,3 @@
-// Package cli supplies the urfave/cli v3 entry point without process-global exits.
 package cli
 
 import (
@@ -12,11 +11,18 @@ import (
 	u "github.com/urfave/cli/v3"
 )
 
-// Run accepts argv including the executable name. Help/version use stdout;
-// results and errors use stderr. Exit codes: 0 success, 2 usage, 1 processing,
-// 130 cancellation. Each invocation owns a fresh command and service graph.
+// Run executes one CLI invocation and returns its exit code without calling
+// os.Exit. args must include the executable name as its first element. ctx must
+// be nonnil, and stdout and stderr must be usable writers; Run does not close them.
+//
+// Help and version text use stdout. Completion messages and errors use stderr.
+// The codes are 0 for success, 2 for usage or output-alias errors, 1 for processing
+// or output errors, and 130 for context cancellation. A nil context returns 1.
+// Each invocation creates a fresh command; callers own signal handling and any
+// synchronization needed by shared writers.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	var help bytes.Buffer
+	// Parsing/action validation errors are usage errors until rendering starts.
 	processing := false
 	cmd := &u.Command{
 		Name: "tyse", Version: "0.1.0",
@@ -24,6 +30,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		Description: "Render a prepared project with tyse-project.json, or explicit local files. " +
 			"Static TrueType fonts and hyphens:none content are currently required.",
 		Writer: &help, ErrWriter: &help,
+		// Return all errors through Run rather than the framework's exit handler.
 		ExitErrHandler: func(context.Context, *u.Command, error) {},
 		Flags: []u.Flag{
 			&u.StringFlag{Name: "publication", Usage: "Prepared project directory containing tyse-project.json"},

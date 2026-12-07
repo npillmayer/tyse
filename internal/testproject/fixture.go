@@ -1,5 +1,3 @@
-// Package testproject supplies synthetic prepared-project fixtures. These test
-// the consumer contract, not Hugo's assembly validator or fontfind's collector.
 package testproject
 
 import (
@@ -14,12 +12,23 @@ import (
 	"github.com/npillmayer/tyse/internal/publication"
 )
 
+// Fixture holds editable test input and the directory written by [New]. Changes
+// to Files or Descriptor stay in memory until a write method is called. Fixture
+// edits are intended for one test goroutine and trusted project-relative paths.
 type Fixture struct {
-	Dir        string
+	// Dir is the temporary project directory, owned by the creating test.
+	Dir string
+	// Descriptor is editable metadata. Write replaces its Files inventory.
 	Descriptor publication.Descriptor
-	Files      map[string][]byte
+	// Files maps slash paths to payload bytes, excluding tyse-project.json.
+	Files map[string][]byte
 }
 
+// New writes a complete fixture beneath t.TempDir and returns its editable data.
+// It includes two articles, ordered CSS, manifest/report JSON, a font mapping and
+// three real fonts read from ../../../opentype/testdata/fonts relative to the
+// test working directory. Call from TySE's internal package tests with that sibling
+// checkout present. Setup failures call t.Fatal; t owns directory cleanup.
 func New(t testing.TB) *Fixture {
 	t.Helper()
 	f := &Fixture{Dir: filepath.Join(t.TempDir(), "project"),
@@ -50,7 +59,10 @@ func New(t testing.TB) *Fixture {
 	return f
 }
 
-// Write republishes fixture bytes and hashes after an intentional test edit.
+// Write writes all Files beneath Dir, replaces Descriptor.Files with a sorted
+// inventory of their sizes/hashes, and calls [Fixture.WriteDescriptor]. It creates
+// needed directories and reports failures through t.Fatal. Files removed from the
+// map are omitted from the new inventory but are not deleted from disk.
 func (f *Fixture) Write(t testing.TB) {
 	t.Helper()
 	f.Descriptor.Files = nil
@@ -69,6 +81,10 @@ func (f *Fixture) Write(t testing.TB) {
 	f.WriteDescriptor(t)
 }
 
+// WriteDescriptor writes Descriptor to tyse-project.json without recomputing the
+// inventory or validating metadata. Use it to construct invalid-descriptor test
+// cases; use [Fixture.Write] after changing valid payload bytes. Dir must exist.
+// Marshal or write failures call t.Fatal.
 func (f *Fixture) WriteDescriptor(t testing.TB) {
 	t.Helper()
 	data, err := json.MarshalIndent(f.Descriptor, "", "  ")

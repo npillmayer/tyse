@@ -1,83 +1,60 @@
 # TySE
 
-TySE is an opinionated typesetting CLI. It renders a prepared project or one local
-HTML document and an HTML page-template collection into one PDF, using explicit
-OpenType fonts and `urfave/cli` v3.
+Render a prepared publication or an HTML document to PDF with explicit font files
+and an HTML page-template collection.
 
-TySE assembles the sibling typesetting modules, choosing their concrete services
-and application policies. Fonts and shaping use `opentype` through the
-`typography` adapters; pagination uses `pagelayout`; PDF output uses `docrender`.
-Reusable functionality and changes to those libraries belong in their owning
-modules and are handled separately.
+## Build and run
 
-## Run the single-document milestone
-
-Use Go 1.27.4 or newer, with the sibling checkouts referenced in [go.mod](go.mod).
-From this directory:
+Use Go 1.27.4 or newer and the sibling checkouts referenced by [go.mod](go.mod).
+Run these commands from the TySE module root:
 
 ```sh
+mkdir -p bin output/pdf
 go build -o bin/tyse ./cmd/tyse
-mkdir -p output/pdf
 bin/tyse --html examples/content.html --template examples/pages.html \
   --font ../opentype/testdata/fonts/GentiumPlus-R.ttf \
-  --output output/pdf/milestone-1.pdf
+  --output output/pdf/example.pdf
 bin/tyse --help
 ```
 
-The example produces two 480 × 660 bp pages. It exercises actual OpenType
-shaping, selected pages, a continued container, an inline panel and colored text.
-The fixtures are adapted from `tytui/demo`; the font remains in the sibling
-OpenType checkout, with its [SIL Open Font License](../opentype/testdata/fonts/OFL.txt).
-No system font discovery or network resource loading occurs.
+The supplied content and template produce two 480 × 660 bp pages. The font comes
+from the sibling OpenType checkout; see its [font license](../opentype/testdata/fonts/OFL.txt).
+Supply your own supported font file to render other content.
 
-| Option | Meaning |
+## Choose inputs
+
+| Option | Use |
 | --- | --- |
-| `--publication DIR` | Prepared project containing `tyse-project.json`; excludes manual content/font flags. |
-| `--html FILE` | Single HTML document in manual mode, instead of `--publication`. |
-| `--template FILE` | Required page-template collection, opened at exactly this path. |
-| `--font FILE` | Single explicit font; mutually exclusive with `--fonts`. |
-| `--fonts FILE` | YAML mapping of default, style rules and fallback fonts, in tytui's format; mutually exclusive with `--font`. |
-| `--output FILE`, `-o FILE` | Required PDF destination; the parent directory must exist. |
-| `--css FILE` | Optional additional content stylesheet, after embedded styles. |
-| `--template-css FILE` | Optional additional template stylesheet, after embedded styles. |
+| `--publication DIR` | Read a prepared directory containing `tyse-project.json`. |
+| `--html FILE` | Read one HTML content file in manual mode. |
+| `--template FILE` | Required HTML page-template collection in either mode. |
+| `--font FILE` | One explicit static TrueType font in manual mode. |
+| `--fonts FILE` | Manual-mode YAML mapping of default, rule and fallback fonts. |
+| `--output FILE`, `-o FILE` | Required PDF destination with an existing parent directory. |
+| `--css FILE` | Additional manual-mode content CSS, after embedded head styles. |
+| `--template-css FILE` | Additional template CSS in either mode. |
 
-Manual mode requires exactly one of `--font` and `--fonts`. All selected fonts must be
-compatible with the OpenType loader and docrender's static TrueType profile.
-CLI paths are relative to the invocation directory; paths inside a font mapping
-are relative to that YAML file's directory. Linked stylesheet elements are
-rejected: use typesetter-ready HTML and supply CSS explicitly. Content must use `hyphens:none`;
-unsupported policies and other library profile violations fail with stage/source
-diagnostics. Authored `break-before:page` is honored. The paginator determines
-the actual page count; the application does not impose a two-page limit.
+Choose either `--publication`, or `--html` with exactly one of `--font` and
+`--fonts`. Project mode rejects `--html`, `--css`, `--font` and `--fonts` overrides.
+CLI paths are relative to the working directory. Font paths inside a mapping are
+relative to that mapping's directory.
 
-Help/version use stdout. Completion and errors use stderr. Exit codes are 0 for
-success, 2 for invalid arguments, 1 for processing/output failure, and 130 for
-cancellation. Ctrl+C is observed at the pipeline's supported cancellation
-boundaries; synchronous layout is not forcibly interrupted.
-
-Output is serialized completely before a neighboring temporary file is renamed
-over the destination. Input paths cannot also be the output, including the font
-mapping, every referenced font and hard-link aliases. Failed rendering, writing
-or publication preserves an existing PDF.
-New output files use private permissions (0600). Output to stdout is not supported.
-
-The headless integration is [internal/typeset](internal/typeset/render.go):
-`Render` returns complete PDF bytes and a summary; `RenderFile` also checks input
-aliases and publishes through `WriteFile`.
-It closes preparation before painting selected pages through docrender's direct
-PDF binding. TySE has no dependency on the TUI module.
+Use supported HTML/CSS with `hyphens:none` and static, single-face monochrome
+TrueType fonts. Linked stylesheet elements are rejected even when the same CSS
+is supplied separately. Supply content CSS explicitly or embed it in the HTML
+head. TySE does not fetch resources, find installed fonts or synthesize font styles.
 
 ## Font mappings
 
-Use the supplied [mapping](examples/fonts.yaml) in place of `--font`:
+Use a mapping when content needs multiple faces or coverage fallback:
 
 ```sh
 bin/tyse --html examples/content.html --template examples/pages.html \
   --fonts examples/fonts.yaml --output output/pdf/mapped.pdf
 ```
 
-For your own fonts, a mapping can look like this (supply these font files beside
-the YAML file in a `fonts/` directory):
+For your own mapping, place the named files beside the YAML file in a `fonts/`
+directory:
 
 ```yaml
 default: fonts/regular.ttf
@@ -92,85 +69,101 @@ rules:
     path: fonts/italic.ttf
 ```
 
-`default` is required. `rules` and `fallbacks` are optional and retain their
-listed order. The first matching rule selects a face; otherwise the default
-applies. Omitted family/slant and omitted or zero weight match any value.
-Nonzero weights match exactly (1–1000); slant accepts `normal`, `italic` or
-`oblique`. Each rule requires a `path`. Typography owns CSS family matching and
-tries the ordered fallback faces when the selected face lacks coverage.
+`default` is required. `rules` and `fallbacks` are optional and retain their listed
+order. The first matching rule selects a face; otherwise the default applies.
+Omitted family/slant and omitted or zero weight are wildcards. Nonzero weights
+match exactly (1–1000); slant accepts `normal`, `italic` or `oblique`. Each rule
+requires a `path`. Ordered fallback faces supply glyphs missing from the selected
+face. CSS supplies font sizes.
 
-CSS continues to supply font sizes. Rules select actual font files; TySE does
-not synthesize bold or italic faces. `--font` selects one face for all styles
-without extra fallback fonts. All named fonts are loaded and validated, including
-unused rules and fallbacks. Unknown fields, duplicate keys, multiple YAML
-documents and invalid rules are errors; diagnostics identify the mapping file.
+All referenced fonts are loaded, including unused rules and fallbacks. Unknown
+fields, duplicate keys, multiple YAML documents and invalid rules are errors.
+A fontfind requirements file containing `find` source objects is not a resolved
+mapping; pass the `fonts.yaml` generated by `fontfind collect` instead.
 
 ## Prepared projects
+
+Given a project conforming to the [version-1 input format](doc/PREPARED-PROJECT.md):
 
 ```sh
 bin/tyse --publication /path/to/prepared-project \
   --template examples/pages.html --output output/pdf/publication.pdf
 ```
 
-The [version-1 project contract](doc/PREPARED-PROJECT.md) defines `tyse-project.json`,
-the declared HTML, ordered CSS, member manifest, resolved font mapping and file
-inventory. TySE verifies sizes/hashes and project-contained paths, then renders
-retained bytes. It does not discover or fetch fonts. `--template-css` is supported;
-`--html`, `--css`, `--font` and `--fonts` cannot override a project.
+The descriptor names the HTML, ordered CSS, member manifest, resolved font mapping
+and a size/SHA-256 inventory. Include every referenced font and captured resource.
+Keep mapping references inside the project, even when the original fonts came
+from a system installation or a cache. Move the complete project to relocate it.
 
-`fontfind collect` supplies the resolved mapping and fonts. Hugo preparation still
-needs to emit the complete descriptor/package and qualify its HTML/CSS. Current
-adapter output contains linked stylesheet elements rejected by the content loader;
-this remains an explicit [handoff](doc/HANDOFFS.md#hugo-prepared-project-handoff).
-The member manifest is retained as metadata. Publication CSS controls article
-starts through `break-before`; TySE adds no separate article-start setting. Capture
-CSS customizations during preparation. Folios and a numbered TOC remain later work.
+TySE verifies and retains inventoried bytes before rendering. Keep published
+projects immutable and put PDFs outside their directories. To change content,
+fonts or styles, prepare a new generation with matching inventory hashes.
+`fontfind collect` supplies fonts and their mapping; the producer must also supply
+the complete descriptor and content package. Raw Hugo output is not itself this
+input format. See [the publication package guide](internal/publication/README.md)
+for loading a project or writing its descriptor from staged files.
 
-## Verification
+## Style the publication
 
-```sh
-go test ./...
-go test -race ./...
-go build ./...
-go vet ./...
+Put article boundaries in content CSS. For HTML with articles represented by
+`main > section`, a print stylesheet can contain:
+
+```css
+body { hyphens: none; }
+main > section { break-before: page; }
 ```
 
-Tests inspect PDF page sizes, exact embedded fonts, glyph positions and
-decoration; verify style rules and coverage fallback through actual PDF glyph
-IDs; exercise automatic flow and explicit CSS; and check strict mapping syntax,
-exclusive flags, cancellation, input aliases, output cleanup and later-page failures.
-Project tests additionally cover ordered CSS, relocation, byte-identical manual
-output, rendering after source deletion, inventory tampering, confined paths and
-protection of every inventoried input.
-The sample PDF also passes `qpdf --check` and has been visually checked after
-rendering both pages with Poppler. PDF text extraction is outside the current
-backend's guarantees and is not used as a correctness oracle.
+A later user stylesheet with `main > section { break-before: auto; }` permits
+continuous flow. The normal cascade applies, including per-article declarations.
+Replace any more-specific default rule such as `main > section + section` if you
+want the simpler selector to control all article starts. TySE has no separate
+article-start flag and does not generate printed page numbers or a numbered TOC.
 
-## Next milestones
+In project mode, list default and user stylesheets in the descriptor's `styles`
+array, in that order, and inventory both files. In manual mode, supply the extra
+content stylesheet with `--css`. Use `--template-css` only for page-template
+styling; it does not restyle flowing content.
 
-The chosen input is a [prepared project](doc/DESIGN.md#prepared-projects-and-font-collection)
-containing `hugo-adapter`'s normalized publication, captured resources, a resolved
-`fonts.yaml` and project fonts. Hugo preparation will invoke `fontfind collect`
-using a font-requirements file and publish the complete project after validation.
-TySE now consumes the version-1 project format and retains font bytes for rendering.
+## Output and errors
 
-`fontfind collect` and FONTFIND-01/02/03 are implemented upstream. Its generated
-mapping works in manual and project modes. Hugo orchestration, descriptor generation,
-typesetter-profile qualification and preparation acceptance policy remain pending.
-Discovery inside TySE and `tyse fonts resolve` are deferred;
-manual `--html` with exactly one of `--font`/`--fonts` remains supported.
+The output directory must exist. PDFs are written to a neighboring temporary
+file and renamed into place only after complete rendering and serialization.
+An existing output survives failed rendering or publication. Input aliases are
+rejected, including mapped fonts, the project descriptor and every inventoried
+file. Published files use private permissions (0600); output to stdout is unsupported.
 
-Publication CSS is authoritative for article starts. The producer's default print
-CSS should start each article on a new page; user CSS can select continuous flow
-or individual breaks. Default/user stylesheet integration and qualification remain
-producer work. Printed page numbers and a numbered TOC remain later work.
+Help/version use stdout. Completion and errors use stderr:
 
-Required sibling work is recorded in [handoff notes](doc/HANDOFFS.md); no sibling
-implementation was changed for this milestone.
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success, help or version. |
+| `2` | Invalid arguments or an output path aliasing an input. |
+| `1` | Input, layout, rendering or output failure. |
+| `130` | Context cancellation, including Ctrl+C. |
 
-- [Design and module responsibilities](doc/DESIGN.md)
-- [Implementation plan](doc/IMPLEMENTATION-PLAN.md)
-- [Publication input and article boundaries](doc/MULTI-SOURCE-CONTENT.md)
+Cancellation is checked at supported boundaries; synchronous layout calls are
+not forcibly interrupted. Errors include the relevant stage and source where
+available. PDF text extraction and accessibility semantics are not guaranteed.
 
-The integration blueprints are [tytui/tycli](../tytui/tycli/README.md) and the
-closer end-to-end [tytui PDF demo](../tytui/demo/README.md).
+## Call from Go
+
+These packages are internal to the TySE module. Use their guides when writing
+commands or tests inside this module:
+
+| Task | Guide |
+| --- | --- |
+| Run the executable | [cmd/tyse](cmd/tyse/README.md) |
+| Invoke CLI parsing with custom writers | [internal/cli](internal/cli/README.md) |
+| Render PDF bytes or publish a PDF file | [internal/typeset](internal/typeset/README.md) |
+| Verify and read a prepared project | [internal/publication](internal/publication/README.md) |
+| Create temporary projects in tests | [internal/testproject](internal/testproject/README.md) |
+
+## Run examples and checks
+
+From the module root, with the sibling font fixtures available:
+
+```sh
+go test ./... -run Example -v
+go test ./...
+go vet ./...
+```

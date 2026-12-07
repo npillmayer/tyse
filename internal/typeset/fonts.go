@@ -15,14 +15,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// fontMapping follows tytui/fontselection's local YAML format. Matching and
-// coverage remain in typography; this application only resolves and loads files.
+// fontMapping holds a required default and ordered rules/fallbacks in the resolved
+// YAML format. After parsing, every path has passed the mode-specific resolver.
+// Matching and glyph coverage are delegated to typography.
 type fontMapping struct {
 	Default   string     `yaml:"default"`
 	Fallbacks []string   `yaml:"fallbacks"`
 	Rules     []fontRule `yaml:"rules"`
 }
 
+// fontRule selects a concrete face by CSS family, weight and slant. Empty family
+// or slant and zero weight are wildcards; rule order breaks matching ties.
 type fontRule struct {
 	Family string `yaml:"family"`
 	Weight int    `yaml:"weight"`
@@ -30,6 +33,8 @@ type fontRule struct {
 	Path   string `yaml:"path"`
 }
 
+// readFontMapping reads a manual mapping. Its relative references resolve beside
+// the YAML file; absolute references remain valid in manual mode.
 func readFontMapping(path string) (fontMapping, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -43,6 +48,9 @@ func readFontMapping(path string) (fontMapping, error) {
 	})
 }
 
+// parseFontMapping validates exactly one strict YAML document, then resolves all
+// paths, including unused entries. resolve distinguishes manual filesystem paths
+// from confined project inventory names; name labels diagnostics in either mode.
 func parseFontMapping(data []byte, name string, resolve func(string) (string, error)) (mapping fontMapping, err error) {
 	defer func() {
 		if err != nil {
@@ -92,6 +100,8 @@ func parseFontMapping(data []byte, name string, resolve func(string) (string, er
 	return mapping, nil
 }
 
+// paths enumerates every resolved font reference for loading and output protection.
+// Repeated paths are preserved; the resource loader deduplicates retained faces.
 func (m fontMapping) paths() []string {
 	paths := []string{m.Default}
 	for _, rule := range m.Rules {
@@ -100,8 +110,11 @@ func (m fontMapping) paths() []string {
 	return append(paths, m.Fallbacks...)
 }
 
-// Project loads supply verified snapshots. Manual loads retain the existing
-// path loader. Neither path performs font discovery or coverage selection here.
+// loadResources constructs a typography style mapper from concrete font resources.
+// A nil resources map uses the file loader; a nonnil map must supply a verified
+// resource for every path. Missing project resources never fall back to disk.
+// Faces are retained once per resource identity, while rule/fallback order remains
+// intact. Coverage selection occurs later in typography, without font discovery.
 func (m fontMapping) loadResources(ctx context.Context, resources map[string]*fontresource.Resource) (*glyphing.StyleMapper, error) {
 	services := glyphot.Services{}
 	fonts := glyphing.SelectedFonts{Size: 12 * dimen.BP}

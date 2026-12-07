@@ -12,6 +12,9 @@ import (
 	"github.com/npillmayer/tyse/internal/publication"
 )
 
+// documentInputs owns the data consumed by one layout run. Project font resources
+// contain verified bytes; a nil resources map selects manual path loading.
+// Retaining project also keeps the untouched manifest and inventory evidence.
 type documentInputs struct {
 	html, pages     []byte
 	contentOptions  content.LoadOptions
@@ -22,6 +25,8 @@ type documentInputs struct {
 	project         *publication.Snapshot
 }
 
+// loadInputs enforces the two input modes, checks an optional output destination,
+// and captures content/template inputs. ctx has already been checked by Render.
 func loadInputs(ctx context.Context, opts Options, destination string) (*documentInputs, error) {
 	if opts.TemplateFile == "" {
 		return nil, fmt.Errorf("typeset: template file required")
@@ -99,6 +104,9 @@ func loadInputs(ctx context.Context, opts Options, destination string) (*documen
 	return in, ctx.Err()
 }
 
+// loadProject converts verified snapshots to loader inputs without reopening the
+// filesystem. The mapping resolver requires every font, including unused entries,
+// to be present in the inventory. CSS retains the descriptor's supplied order.
 func (in *documentInputs) loadProject(ctx context.Context) error {
 	p := in.project
 	d := p.Descriptor

@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 )
 
+// decodeDescriptor checks the wire syntax before decoding typed fields. It is
+// stricter than encoding/json alone; Descriptor.validate checks semantic bounds.
 func decodeDescriptor(data []byte, dst *Descriptor) error {
 	if !utf8.Valid(data) {
 		return fmt.Errorf("project descriptor must be UTF-8")
@@ -43,6 +45,8 @@ func decodeDescriptor(data []byte, dst *Descriptor) error {
 	return nil
 }
 
+// uniqueValue consumes one JSON value, rejecting duplicate/noncanonical keys,
+// nulls and excessive nesting before struct decoding can hide them.
 func uniqueValue(d *json.Decoder, depth int) error {
 	if depth > 64 {
 		return fmt.Errorf("project descriptor nesting exceeds 64 levels")
